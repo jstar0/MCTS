@@ -48,6 +48,54 @@ def test_behavioral_static_emits_semantic_without_code_sinks() -> None:
     assert any(f.id.startswith("behavioral-semantic") for f in findings)
 
 
+def test_semantic_ignores_infinite_loop_text_in_strings_and_comments() -> None:
+    source = """
+MESSAGE = "while True"
+# while True
+def search():
+    return MESSAGE
+"""
+
+    issues = analyze_python_semantics(source)
+
+    assert not any(issue.label == "infinite_loop" for issue in issues)
+
+
+def test_semantic_detects_actual_infinite_loop() -> None:
+    source = """
+def poll():
+    while True:
+        pass
+"""
+
+    issues = analyze_python_semantics(source)
+
+    assert any(issue.label == "infinite_loop" for issue in issues)
+
+
+def test_behavioral_static_scopes_infinite_loop_check_to_handler() -> None:
+    module = """
+def background_worker():
+    while True:
+        pass
+
+def search(query):
+    return query
+"""
+    tool = MCPTool(
+        name="search",
+        description="Search indexed records",
+        source_file="server.py",
+        handler_snippet="def search(query):\n    return query",
+    )
+
+    findings = BehavioralStaticAnalyzer().analyze(
+        MCPServerInfo(tools=[tool], source_files={"server.py": module})
+    )
+
+    assert not any((f.evidence or {}).get("match") == "infinite_loop" for f in findings)
+
+
 def test_scanner_eval_recall_when_corpus_available() -> None:
     corpus = _behavioral_eval_corpus()
     if corpus is None:

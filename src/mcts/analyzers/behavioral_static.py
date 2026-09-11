@@ -133,7 +133,11 @@ class BehavioralStaticAnalyzer(BaseAnalyzer):
             findings.extend(
                 self._semantic_findings(
                     tool,
-                    analyze_python_semantics(body, tool.description or ""),
+                    analyze_python_semantics(
+                        body,
+                        tool.description or "",
+                        handler_source=handler_body,
+                    ),
                 )
             )
         return findings

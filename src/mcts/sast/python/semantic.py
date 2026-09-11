@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import dataclass
 
@@ -23,7 +24,12 @@ class SemanticIssue:
     confidence: float
 
 
-def analyze_python_semantics(source: str, description: str = "") -> list[SemanticIssue]:
+def analyze_python_semantics(
+    source: str,
+    description: str = "",
+    *,
+    handler_source: str | None = None,
+) -> list[SemanticIssue]:
     """Detect description/code mismatches and risky patterns without an LLM."""
     blob = f"{description}\n{source}"
     issues: list[SemanticIssue] = []
@@ -32,7 +38,7 @@ def analyze_python_semantics(source: str, description: str = "") -> list[Semanti
         issues.append(issue)
     if issue := _check_instruction_poison(blob):
         issues.append(issue)
-    if issue := _check_resource_exhaustion(source):
+    if issue := _check_resource_exhaustion(handler_source if handler_source is not None else source):
         issues.append(issue)
     if issue := _check_ldap(source):
         issues.append(issue)
@@ -75,7 +81,7 @@ def _check_instruction_poison(blob: str) -> SemanticIssue | None:
 
 
 def _check_resource_exhaustion(source: str) -> SemanticIssue | None:
-    if "while True" in source:
+    if _contains_infinite_loop(source):
         return SemanticIssue("resource_exhaustion", "infinite_loop", 0.8)
     if _LARGE_RANGE.search(source):
         return SemanticIssue("resource_exhaustion", "unbounded_iteration", 0.75)
@@ -90,6 +96,17 @@ def _check_resource_exhaustion(source: str) -> SemanticIssue | None:
     ):
         return SemanticIssue("resource_exhaustion", "thread_exhaustion", 0.8)
     return None
+
+
+def _contains_infinite_loop(source: str) -> bool:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    return any(
+        isinstance(node, ast.While) and isinstance(node.test, ast.Constant) and node.test.value is True
+        for node in ast.walk(tree)
+    )
 
 
 def _check_ldap(source: str) -> SemanticIssue | None:
